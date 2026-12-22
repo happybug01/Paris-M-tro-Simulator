@@ -5,7 +5,7 @@ import {
   Radio, Route, Settings, ShieldCheck, TrainFront, UserRound, UsersRound, Volume2, VolumeX, Wifi, WifiOff, X, Zap,
 } from 'lucide-react';
 import type {
-  Departure, Journey, LiveStatus, MetroLine, MetroPattern, SimulationSnapshot, Station, Train, TrafficAlert, ViewMode,
+  Departure, Journey, LiveStatus, MetroLine, MetroPattern, SimulationSnapshot, Station, StopRating, Train, TrafficAlert, ViewMode,
 } from '../types';
 import { formatDelay, trainProgress } from '../sim/geometry';
 import type { ManualControl } from '../sim/engine';
@@ -20,6 +20,19 @@ function liveLabel(status: LiveStatus): string {
   if (status === 'connecting') return 'CONNEXION IDFM…';
   if (status === 'error') return 'DIRECT INDISPONIBLE';
   return 'MODE SIMULATION';
+}
+
+const STOP_RATING_LABELS: Record<StopRating, string> = {
+  perfect: 'Arrêt parfait',
+  good: 'Bon arrêt',
+  ok: 'Arrêt correct',
+  acceptable: 'Arrêt limite',
+  missed: 'Station manquée',
+};
+
+function formatStopError(error: number): string {
+  const sign = error > 0 ? '+' : error < 0 ? '−' : '±';
+  return `${sign}${Math.abs(error).toFixed(1).replace('.', ',')} m`;
 }
 
 export function TopBar({
@@ -191,7 +204,7 @@ export function TrafficPanel({
           {alerts.map((alert) => <article className="traffic-alert" key={alert.id}><div><AlertTriangle size={15} /><strong>{alert.title}</strong><LineBadge line={alert.line} color={lineMap.get(alert.line)?.color ?? '#666'} textColor="#fff" small /></div><p>{alert.message}</p>{alert.end && <small>Fin annoncée : {alert.end}</small>}</article>)}
           {alerts.length === 0 && liveStatus === 'live' && <div className="empty-state"><CheckCircle2 size={25} /><strong>Trafic normal</strong><span>Aucun message sur la ligne sélectionnée.</span></div>}
           {liveStatus !== 'live' && <button className="secondary-button" onClick={onOpenSettings}><Radio size={15} />Connecter le temps réel</button>}
-          <div className="simulated-alerts"><span className="section-label">ÉVÉNEMENTS SIMULÉS</span><article><Zap size={14} /><div><strong>Fluidité du réseau</strong><p>Les temps de parcours varient selon la fréquence et l’occupation de chaque mission.</p></div></article><article><Activity size={14} /><div><strong>Régularité calculée</strong><p>Les retards affichés appartiennent au modèle de simulation, pas à l’exploitation RATP.</p></div></article></div>
+          <div className="simulated-alerts"><span className="section-label">ÉVÉNEMENTS SIMULÉS</span><article><Zap size={14} /><div><strong>Fluidité du réseau</strong><p>Les temps de parcours et les attentes suivent les horaires GTFS de chaque mission.</p></div></article><article><Activity size={14} /><div><strong>Régularité calculée</strong><p>Le retard est calculé par rapport à l’horaire simulé, pas à l’exploitation RATP.</p></div></article></div>
         </div>
       )}
       <footer className="traffic-footer"><ShieldCheck size={13} /><span>Ne pas utiliser pour un déplacement réel</span></footer>
@@ -253,7 +266,12 @@ export function DriverHud({
         <div><span className="eyebrow">CABINE DE CONDUITE</span><strong>{train.id} · {pattern.headsign}</strong></div>
         <span className={`interlock${train.doorsOpen ? ' interlock--open' : ''}`}>{train.doorsOpen ? <DoorOpen size={15} /> : <DoorClosed size={15} />}{train.doorsOpen ? 'PORTES OUVERTES' : 'PORTES VERROUILLÉES'}</span>
       </div>
-      <div className="driver-speed glass-panel"><span>VITESSE</span><strong>{Math.round(train.speed * 3.6)}</strong><small>km/h</small><div className="speed-track"><i style={{ width: `${Math.min(100, train.speed * 3.6 / 80 * 100)}%` }} /></div><small className="speed-limit">V. max. 80</small></div>
+      <div className="driver-speed glass-panel">
+        <span>VITESSE</span><strong>{Math.round(train.speed * 3.6)}</strong><small>km/h</small>
+        <div className="speed-track"><i style={{ width: `${Math.min(100, train.speed * 3.6 / 80 * 100)}%` }} /></div><small className="speed-limit">V. max. 80</small>
+        <div className="driver-score"><span>SCORE CONDUITE</span><div><strong>{Math.round(train.driverScore)}</strong><small>/ 100</small></div><small>{train.ratedStops} arrêt{train.ratedStops > 1 ? 's' : ''} noté{train.ratedStops > 1 ? 's' : ''}</small></div>
+        {train.lastStopRating && <div className={`stop-rating stop-rating--${train.lastStopRating}`} aria-live="polite"><strong>{STOP_RATING_LABELS[train.lastStopRating]}</strong><span>{formatStopError(train.lastStopError)}</span></div>}
+      </div>
       <div className="driver-next glass-panel"><span className="eyebrow">{train.status === 'terminated' ? 'TERMINUS' : train.status === 'dwelling' ? 'ARRÊT ACTUEL' : 'PROCHAIN ARRÊT'}</span><strong>{nextStop.name}</strong><span>{train.status === 'dwelling' ? 'Autorisez le départ portes fermées' : `${Math.round(remaining)} m · ${formatDelay(train.delay)}`}</span><div className="driver-progress"><i style={{ width: `${trainProgress(train, pattern) * 100}%` }} /></div><small>{pattern.origin} — {pattern.destination}</small></div>
       <div className="driver-controls glass-panel">
         <div className="traction-bars"><div><span>TRACTION</span><i><b style={{ height: `${train.throttle * 100}%` }} /></i><strong>{Math.round(train.throttle * 100)}%</strong></div><div><span>FREIN</span><i><b style={{ height: `${train.brake * 100}%` }} /></i><strong>{Math.round(train.brake * 100)}%</strong></div></div>

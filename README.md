@@ -5,11 +5,11 @@ Simulateur 3D du métro parisien jouable dans le navigateur, avec les 16 lignes,
 ## Fonctionnalités
 
 - Tracés géographiques et arrêts réels des lignes 1 à 14, 3bis et 7bis, y compris les branches principales des lignes 7 et 13.
-- Circulation de plus de 100 rames avec accélération, freinage, arrêts, temps d’arrêt, occupation et régularité simulées.
+- Circulation de plus de 100 rames avec accélération, freinage, horaires et temps d’arrêt GTFS, occupation simulée et retard calculé par mission.
 - Carte MapLibre hors ligne : voirie, Seine, parcs, correspondances et positions des rames.
 - Vue extérieure des rames, intérieur voyageur, quais et cabine de conduite en Three.js avec matériaux PBR et textures procédurales.
 - Mode passager avec visite libre de la rame et descente sur le quai.
-- Mode conducteur avec traction, frein, assistance, interverrouillage des portes et freinage d’urgence.
+- Mode conducteur avec traction, frein, assistance, interverrouillage des portes, freinage d’urgence et score de précision des arrêts.
 - Calculateur d’itinéraire avec correspondances, temps GTFS, liste des arrêts et embarquement dans la première rame.
 - Ambiance sonore procédurale, signal des portes et annonces d’arrêt en français, désactivés par défaut.
 - Préréglages de caméra et mode photo sans HUD avec raccourci `P`.
@@ -57,6 +57,22 @@ npm run preview # prévisualisation locale du build
 | Quitter la cabine | `Échap` |
 | Pause / reprise | Bouton dans la barre supérieure |
 | Accélérer la simulation | Sélecteur `0,5×` à `8×` |
+
+## Horaires et score de conduite
+
+Chaque rame suit une horloge de mission interpolée entre les heures de départ et d’arrivée GTFS de ses arrêts. Les arrêts automatiques utilisent la durée d’attente prévue par la mission, avec un plancher de 8 secondes. La vitesse automatique reste limitée par la physique du modèle et peut s’ajuster modérément pour résorber un retard. Le retard affiché est la différence avec cet horaire simulé, jamais une donnée d’exploitation en direct.
+
+En conduite manuelle, le score est la moyenne des arrêts évalués pendant la mission. L’erreur signée est mesurée avant le recentrage graphique sur le quai :
+
+| Résultat | Critère | Points |
+| --- | --- | ---: |
+| Arrêt parfait | écart absolu ≤ 1,5 m | 100 |
+| Bon arrêt | écart absolu ≤ 4 m | 85 |
+| Arrêt correct | écart absolu ≤ 8 m | 65 |
+| Arrêt limite | écart absolu ≤ 12 m | 40 |
+| Station manquée | dépassement > 22 m | 0, plus 45 s de pénalité |
+
+Un arrêt en retrait est également évaluable lorsqu’il est immobilisé ou que les portes s’ouvrent. Le score affiche 100 tant qu’aucun arrêt n’a été noté, puis se réinitialise au départ d’une nouvelle mission.
 
 ## Données temps réel
 

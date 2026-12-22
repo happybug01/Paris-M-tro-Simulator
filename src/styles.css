@@ -248,6 +248,19 @@ kbd { min-width: 20px; padding: 2px 5px; display: inline-flex; align-items: cent
 .speed-track { width: 100%; height: 4px; margin: 13px 0 6px; overflow: hidden; border-radius: 4px; background: #2b3742; }
 .speed-track i { height: 100%; display: block; background: linear-gradient(90deg, #a3d95c, #f2c14e, #ff6b78); transition: width 100ms linear; }
 .driver-speed .speed-limit { color: #536475; font-size: 7px; }
+.driver-score { width: 100%; margin-top: 12px; padding-top: 10px; display: flex; align-items: center; flex-direction: column; border-top: 1px solid var(--border); }
+.driver-score > span { color: #7d8d9c; font: 7px var(--mono); letter-spacing: 0.1em; }
+.driver-score > div { display: flex; align-items: baseline; gap: 4px; }
+.driver-score strong { color: var(--accent); font: 25px var(--mono); }
+.driver-score small { color: #647686; font: 7px var(--mono); }
+.stop-rating { width: 100%; margin-top: 8px; padding: 7px 4px; display: flex; align-items: center; flex-direction: column; gap: 3px; border: 1px solid var(--border); border-radius: 7px; background: rgba(255, 255, 255, 0.025); }
+.stop-rating strong { font-size: 9px; }
+.stop-rating span { color: #8a9aa9; font: 8px var(--mono); }
+.stop-rating--perfect { color: #b9eb9d; border-color: rgba(185, 235, 157, 0.25); }
+.stop-rating--good { color: #8fd8b0; border-color: rgba(143, 216, 176, 0.25); }
+.stop-rating--ok { color: #e7c76d; border-color: rgba(231, 199, 109, 0.25); }
+.stop-rating--acceptable { color: #e9a56f; border-color: rgba(233, 165, 111, 0.25); }
+.stop-rating--missed { color: #ff9aa3; border-color: rgba(255, 107, 120, 0.3); background: rgba(255, 107, 120, 0.06); }
 .driver-next { position: absolute; top: 92px; right: 22px; width: 285px; padding: 15px; display: flex; flex-direction: column; gap: 7px; }
 .driver-next > strong { font-size: 17px; line-height: 1.2; }
 .driver-next > span:not(.eyebrow) { color: #8595a5; font-size: 10px; }
@@ -436,6 +449,11 @@ kbd { min-width: 20px; padding: 2px 5px; display: inline-flex; align-items: cent
   .interlock { display: none; }
   .driver-speed { top: 82px; left: 12px; width: 105px; padding: 10px; transform: none; }
   .driver-speed > strong { font-size: 40px; }
+  .driver-score { margin-top: 8px; padding-top: 8px; }
+  .driver-score > span { font-size: 6px; }
+  .driver-score strong { font-size: 20px; }
+  .stop-rating { padding: 5px 2px; }
+  .stop-rating strong { font-size: 8px; }
   .driver-next { top: 82px; right: 12px; width: calc(100vw - 135px); max-width: 280px; padding: 11px; }
   .driver-next > strong { font-size: 14px; }
   .driver-controls { right: 12px; bottom: 42px; width: 250px; }
