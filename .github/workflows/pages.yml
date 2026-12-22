@@ -1,0 +1,56 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+      - name: Build site
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+            npm run build
+            mkdir -p _site
+            cp -R dist/. _site/
+          else
+            mkdir -p _site
+            cp README.md _site/README.md
+            cat > _site/index.html <<'EOF'
+          <!doctype html>
+          <html lang="fr">
+            <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Paris Métro Simulator</title></head>
+            <body><main><h1>Paris Métro Simulator</h1><p>Initialisation du simulateur.</p></main></body>
+          </html>
+          EOF
+          fi
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
