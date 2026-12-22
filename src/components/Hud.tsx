@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import {
   Activity, AlertTriangle, Armchair, ArrowLeft, Camera, CheckCircle2, ChevronRight,
   Clock3, DoorClosed, DoorOpen, Gauge, Info, Keyboard, Map as MapIcon, Menu, Pause, Play,
-  Radio, Settings, ShieldCheck, TrainFront, UserRound, UsersRound, Wifi, WifiOff, X, Zap,
+  Radio, Route, Settings, ShieldCheck, TrainFront, UserRound, UsersRound, Volume2, VolumeX, Wifi, WifiOff, X, Zap,
 } from 'lucide-react';
 import type {
-  Departure, LiveStatus, MetroLine, MetroPattern, SimulationSnapshot, Station, Train, TrafficAlert, ViewMode,
+  Departure, Journey, LiveStatus, MetroLine, MetroPattern, SimulationSnapshot, Station, Train, TrafficAlert, ViewMode,
 } from '../types';
 import { formatDelay, trainProgress } from '../sim/geometry';
 import type { ManualControl } from '../sim/engine';
@@ -24,7 +24,7 @@ function liveLabel(status: LiveStatus): string {
 
 export function TopBar({
   timestamp, running, timeScale, liveStatus, viewMode, onToggleRunning, onTimeScale,
-  onSettings, onToggleSidebar, onMap,
+  onSettings, onToggleSidebar, onMap, onOpenJourney, soundEnabled, onToggleSound, photoMode, onTogglePhoto,
 }: {
   timestamp: number;
   running: boolean;
@@ -36,6 +36,11 @@ export function TopBar({
   onSettings: () => void;
   onToggleSidebar: () => void;
   onMap: () => void;
+  onOpenJourney: () => void;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
+  photoMode: boolean;
+  onTogglePhoto: () => void;
 }) {
   return (
     <header className="top-bar">
@@ -49,7 +54,10 @@ export function TopBar({
         <span>{liveLabel(liveStatus)}</span>
       </div>
       <div className="top-actions">
-        {viewMode !== 'map' && <button className="top-action top-action--map" onClick={onMap}><MapIcon size={16} /><span>Carte</span></button>}
+        {viewMode === 'map' && <button className="top-action journey-button" onClick={onOpenJourney} aria-label="Itinéraire" title="Calculer un itinéraire"><Route size={16} /><span>Itinéraire</span></button>}
+        {viewMode !== 'map' && <button className={`top-action${photoMode ? ' active' : ''}`} onClick={onTogglePhoto} aria-label="Photo" title="Mode photo (P)"><Camera size={16} /><span>Photo</span></button>}
+        {viewMode !== 'map' && <button className="top-action top-action--map" onClick={onMap} aria-label="Carte" title="Retour à la carte"><MapIcon size={16} /><span>Carte</span></button>}
+        <button className={`icon-button sound-button${soundEnabled ? ' active' : ''}`} onClick={onToggleSound} aria-label={soundEnabled ? 'Couper le son' : 'Activer le son'} title={soundEnabled ? 'Couper le son' : 'Activer les ambiances et annonces'}>{soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}</button>
         <span className="simulation-clock"><Clock3 size={15} /><span>{timeFormatter.format(timestamp)}</span><small>Paris</small></span>
         <button className="icon-button" onClick={onToggleRunning} aria-label={running ? 'Mettre en pause' : 'Reprendre'}>{running ? <Pause size={17} /> : <Play size={17} />}</button>
         <select className="speed-select" value={timeScale} onChange={(event) => onTimeScale(Number(event.target.value))} aria-label="Vitesse de simulation">
@@ -259,11 +267,12 @@ export function DriverHud({
   );
 }
 
-export function PassengerHud({ train, pattern, onExit, onAlight, onDriver }: { train: Train; pattern: MetroPattern; onExit: () => void; onAlight: () => void; onDriver: () => void }) {
+export function PassengerHud({ train, pattern, journey, onExit, onAlight, onDriver }: { train: Train; pattern: MetroPattern; journey?: Journey; onExit: () => void; onAlight: () => void; onDriver: () => void }) {
   const nextStop = pattern.stops[Math.min(train.nextStopIndex, pattern.stops.length - 1)];
   return (
     <div className="passenger-hud glass-panel">
       <div className="passenger-heading"><button className="icon-button" onClick={onExit} aria-label="Quitter la rame"><ArrowLeft size={18} /></button><LineBadge line={train.line} color={train.color} textColor={train.textColor} /><div><span className="eyebrow">VOUS ÊTES À BORD</span><strong>Direction {pattern.headsign}</strong></div><span className="passenger-count"><UsersRound size={15} />{Math.round(train.occupancy * 100)}%</span></div>
+      {journey && <div className="active-journey"><Route size={14} /><span>{journey.from} → {journey.to}</span><small>{journey.transfers === 0 ? 'Direct' : `${journey.transfers} correspondance${journey.transfers > 1 ? 's' : ''}`}</small></div>}
       <div className="passenger-next"><span>Prochain arrêt</span><strong>{nextStop.name}</strong><small>{train.status === 'dwelling' ? 'Portes ouvertes · descente possible' : `Dans ${Math.max(0, Math.round((nextStop.distance - train.distance) / Math.max(train.speed, 4)))} s environ`}</small></div>
       <div className="journey-progress"><i style={{ width: `${trainProgress(train, pattern) * 100}%`, backgroundColor: train.color }} /></div>
       <div className="passenger-actions"><button className="primary-button" onClick={onAlight} disabled={train.status === 'terminated'}><MapIcon size={16} />Descendre à {nextStop.name}</button><button onClick={onDriver}><TrainFront size={16} />Prendre les commandes</button></div>

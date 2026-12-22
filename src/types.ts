@@ -123,3 +123,24 @@ export interface TrafficAlert {
 }
 
 export type LiveStatus = 'simulated' | 'connecting' | 'live' | 'error';
+
+export interface JourneyLeg {
+  patternId: string;
+  line: string;
+  color: string;
+  textColor: string;
+  headsign: string;
+  from: string;
+  to: string;
+  stations: string[];
+  stopCount: number;
+  seconds: number;
+}
+
+export interface Journey {
+  from: string;
+  to: string;
+  seconds: number;
+  transfers: number;
+  legs: JourneyLeg[];
+}

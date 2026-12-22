@@ -10,6 +10,9 @@ Simulateur 3D du métro parisien jouable dans le navigateur, avec les 16 lignes,
 - Vue extérieure des rames, intérieur voyageur, quais et cabine de conduite en Three.js avec matériaux PBR et textures procédurales.
 - Mode passager avec visite libre de la rame et descente sur le quai.
 - Mode conducteur avec traction, frein, assistance, interverrouillage des portes et freinage d’urgence.
+- Calculateur d’itinéraire avec correspondances, temps GTFS, liste des arrêts et embarquement dans la première rame.
+- Ambiance sonore procédurale, signal des portes et annonces d’arrêt en français, désactivés par défaut.
+- Préréglages de caméra et mode photo sans HUD avec raccourci `P`.
 - Prochains passages et messages de perturbation Navitia / IDFM lorsqu’une clé API personnelle est configurée.
 - Interface française adaptative, commandes clavier et boutons tactiles.
 
@@ -17,7 +20,7 @@ Simulateur 3D du métro parisien jouable dans le navigateur, avec les 16 lignes,
 
 **Les positions des rames, leurs retards et leur occupation sont simulés.** IDFM ne fournit pas dans ce projet de flux GPS ouvert permettant de localiser chaque rame de métro. Une clé API active uniquement les informations voyageurs réelles : prochains passages et perturbations. L’interface distingue toujours ces deux catégories.
 
-Le rendu 3D est procédural et détaillé, pas une reproduction photogrammétrique des matériels RATP. Les missions GTFS principales sont incluses ; les variantes temporaires liées à des travaux ne sont pas toutes simulées. Ce projet n’est ni affilié à la RATP ni à IDFM et ne doit pas être utilisé pour préparer un déplacement réel.
+Le rendu 3D est procédural et détaillé, pas une reproduction photogrammétrique des matériels RATP. Les missions GTFS principales sont incluses ; les variantes temporaires liées à des travaux ne sont pas toutes simulées. Les itinéraires sont des estimations hors attente et ne constituent pas un calculateur de transport public. Les annonces utilisent la synthèse vocale française du navigateur lorsqu’elle est disponible. Ce projet n’est ni affilié à la RATP ni à IDFM et ne doit pas être utilisé pour préparer un déplacement réel.
 
 ## Démarrer
 
@@ -43,6 +46,10 @@ npm run preview # prévisualisation locale du build
 | Sélectionner une rame | Clic sur son marqueur ou dans la liste |
 | Monter comme passager | Double-clic sur la rame ou bouton « Passager » |
 | Regarder autour de soi | Glisser dans la vue 3D |
+| Calculer un trajet | Bouton « Itinéraire » sur la carte |
+| Activer le son et les annonces | Bouton haut-parleur dans la barre supérieure |
+| Changer de caméra | Boutons « Profil », « Face » et « Plongée » |
+| Activer / quitter le mode photo | `P` ou bouton « Photo » |
 | Traction | `W` ou flèche haut |
 | Freiner | `S` ou flèche bas |
 | Ouvrir / fermer les portes | `T` |
