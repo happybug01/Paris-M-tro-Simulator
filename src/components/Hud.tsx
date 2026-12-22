@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import {
   Activity, AlertTriangle, Armchair, ArrowLeft, Camera, CheckCircle2, ChevronRight,
   Clock3, DoorClosed, DoorOpen, Gauge, Info, Keyboard, Map as MapIcon, Menu, Pause, Play,
-  Radio, Settings, ShieldCheck, TrainFront, UserRound, UsersRound, Wifi, WifiOff, X, Zap,
+  Radio, Route, Settings, ShieldCheck, TrainFront, UserRound, UsersRound, Volume2, VolumeX, Wifi, WifiOff, X, Zap,
 } from 'lucide-react';
 import type {
-  Departure, LiveStatus, MetroLine, MetroPattern, SimulationSnapshot, Station, Train, TrafficAlert, ViewMode,
+  Departure, Journey, LiveStatus, MetroLine, MetroPattern, SimulationSnapshot, Station, StopRating, Train, TrafficAlert, ViewMode,
 } from '../types';
 import { formatDelay, trainProgress } from '../sim/geometry';
 import type { ManualControl } from '../sim/engine';
@@ -22,9 +22,22 @@ function liveLabel(status: LiveStatus): string {
   return 'MODE SIMULATION';
 }
 
+const STOP_RATING_LABELS: Record<StopRating, string> = {
+  perfect: 'Arrêt parfait',
+  good: 'Bon arrêt',
+  ok: 'Arrêt correct',
+  acceptable: 'Arrêt limite',
+  missed: 'Station manquée',
+};
+
+function formatStopError(error: number): string {
+  const sign = error > 0 ? '+' : error < 0 ? '−' : '±';
+  return `${sign}${Math.abs(error).toFixed(1).replace('.', ',')} m`;
+}
+
 export function TopBar({
   timestamp, running, timeScale, liveStatus, viewMode, onToggleRunning, onTimeScale,
-  onSettings, onToggleSidebar, onMap,
+  onSettings, onToggleSidebar, onMap, onOpenJourney, soundEnabled, onToggleSound, photoMode, onTogglePhoto,
 }: {
   timestamp: number;
   running: boolean;
@@ -36,6 +49,11 @@ export function TopBar({
   onSettings: () => void;
   onToggleSidebar: () => void;
   onMap: () => void;
+  onOpenJourney: () => void;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
+  photoMode: boolean;
+  onTogglePhoto: () => void;
 }) {
   return (
     <header className="top-bar">
@@ -49,7 +67,10 @@ export function TopBar({
         <span>{liveLabel(liveStatus)}</span>
       </div>
       <div className="top-actions">
-        {viewMode !== 'map' && <button className="top-action top-action--map" onClick={onMap}><MapIcon size={16} /><span>Carte</span></button>}
+        {viewMode === 'map' && <button className="top-action journey-button" onClick={onOpenJourney} aria-label="Itinéraire" title="Calculer un itinéraire"><Route size={16} /><span>Itinéraire</span></button>}
+        {viewMode !== 'map' && <button className={`top-action${photoMode ? ' active' : ''}`} onClick={onTogglePhoto} aria-label="Photo" title="Mode photo (P)"><Camera size={16} /><span>Photo</span></button>}
+        {viewMode !== 'map' && <button className="top-action top-action--map" onClick={onMap} aria-label="Carte" title="Retour à la carte"><MapIcon size={16} /><span>Carte</span></button>}
+        <button className={`icon-button sound-button${soundEnabled ? ' active' : ''}`} onClick={onToggleSound} aria-label={soundEnabled ? 'Couper le son' : 'Activer le son'} title={soundEnabled ? 'Couper le son' : 'Activer les ambiances et annonces'}>{soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}</button>
         <span className="simulation-clock"><Clock3 size={15} /><span>{timeFormatter.format(timestamp)}</span><small>Paris</small></span>
         <button className="icon-button" onClick={onToggleRunning} aria-label={running ? 'Mettre en pause' : 'Reprendre'}>{running ? <Pause size={17} /> : <Play size={17} />}</button>
         <select className="speed-select" value={timeScale} onChange={(event) => onTimeScale(Number(event.target.value))} aria-label="Vitesse de simulation">
@@ -183,7 +204,7 @@ export function TrafficPanel({
           {alerts.map((alert) => <article className="traffic-alert" key={alert.id}><div><AlertTriangle size={15} /><strong>{alert.title}</strong><LineBadge line={alert.line} color={lineMap.get(alert.line)?.color ?? '#666'} textColor="#fff" small /></div><p>{alert.message}</p>{alert.end && <small>Fin annoncée : {alert.end}</small>}</article>)}
           {alerts.length === 0 && liveStatus === 'live' && <div className="empty-state"><CheckCircle2 size={25} /><strong>Trafic normal</strong><span>Aucun message sur la ligne sélectionnée.</span></div>}
           {liveStatus !== 'live' && <button className="secondary-button" onClick={onOpenSettings}><Radio size={15} />Connecter le temps réel</button>}
-          <div className="simulated-alerts"><span className="section-label">ÉVÉNEMENTS SIMULÉS</span><article><Zap size={14} /><div><strong>Fluidité du réseau</strong><p>Les temps de parcours varient selon la fréquence et l’occupation de chaque mission.</p></div></article><article><Activity size={14} /><div><strong>Régularité calculée</strong><p>Les retards affichés appartiennent au modèle de simulation, pas à l’exploitation RATP.</p></div></article></div>
+          <div className="simulated-alerts"><span className="section-label">ÉVÉNEMENTS SIMULÉS</span><article><Zap size={14} /><div><strong>Fluidité du réseau</strong><p>Les temps de parcours et les attentes suivent les horaires GTFS de chaque mission.</p></div></article><article><Activity size={14} /><div><strong>Régularité calculée</strong><p>Le retard est calculé par rapport à l’horaire simulé, pas à l’exploitation RATP.</p></div></article></div>
         </div>
       )}
       <footer className="traffic-footer"><ShieldCheck size={13} /><span>Ne pas utiliser pour un déplacement réel</span></footer>
@@ -245,7 +266,12 @@ export function DriverHud({
         <div><span className="eyebrow">CABINE DE CONDUITE</span><strong>{train.id} · {pattern.headsign}</strong></div>
         <span className={`interlock${train.doorsOpen ? ' interlock--open' : ''}`}>{train.doorsOpen ? <DoorOpen size={15} /> : <DoorClosed size={15} />}{train.doorsOpen ? 'PORTES OUVERTES' : 'PORTES VERROUILLÉES'}</span>
       </div>
-      <div className="driver-speed glass-panel"><span>VITESSE</span><strong>{Math.round(train.speed * 3.6)}</strong><small>km/h</small><div className="speed-track"><i style={{ width: `${Math.min(100, train.speed * 3.6 / 80 * 100)}%` }} /></div><small className="speed-limit">V. max. 80</small></div>
+      <div className="driver-speed glass-panel">
+        <span>VITESSE</span><strong>{Math.round(train.speed * 3.6)}</strong><small>km/h</small>
+        <div className="speed-track"><i style={{ width: `${Math.min(100, train.speed * 3.6 / 80 * 100)}%` }} /></div><small className="speed-limit">V. max. 80</small>
+        <div className="driver-score"><span>SCORE CONDUITE</span><div><strong>{Math.round(train.driverScore)}</strong><small>/ 100</small></div><small>{train.ratedStops} arrêt{train.ratedStops > 1 ? 's' : ''} noté{train.ratedStops > 1 ? 's' : ''}</small></div>
+        {train.lastStopRating && <div className={`stop-rating stop-rating--${train.lastStopRating}`} aria-live="polite"><strong>{STOP_RATING_LABELS[train.lastStopRating]}</strong><span>{formatStopError(train.lastStopError)}</span></div>}
+      </div>
       <div className="driver-next glass-panel"><span className="eyebrow">{train.status === 'terminated' ? 'TERMINUS' : train.status === 'dwelling' ? 'ARRÊT ACTUEL' : 'PROCHAIN ARRÊT'}</span><strong>{nextStop.name}</strong><span>{train.status === 'dwelling' ? 'Autorisez le départ portes fermées' : `${Math.round(remaining)} m · ${formatDelay(train.delay)}`}</span><div className="driver-progress"><i style={{ width: `${trainProgress(train, pattern) * 100}%` }} /></div><small>{pattern.origin} — {pattern.destination}</small></div>
       <div className="driver-controls glass-panel">
         <div className="traction-bars"><div><span>TRACTION</span><i><b style={{ height: `${train.throttle * 100}%` }} /></i><strong>{Math.round(train.throttle * 100)}%</strong></div><div><span>FREIN</span><i><b style={{ height: `${train.brake * 100}%` }} /></i><strong>{Math.round(train.brake * 100)}%</strong></div></div>
@@ -259,11 +285,12 @@ export function DriverHud({
   );
 }
 
-export function PassengerHud({ train, pattern, onExit, onAlight, onDriver }: { train: Train; pattern: MetroPattern; onExit: () => void; onAlight: () => void; onDriver: () => void }) {
+export function PassengerHud({ train, pattern, journey, onExit, onAlight, onDriver }: { train: Train; pattern: MetroPattern; journey?: Journey; onExit: () => void; onAlight: () => void; onDriver: () => void }) {
   const nextStop = pattern.stops[Math.min(train.nextStopIndex, pattern.stops.length - 1)];
   return (
     <div className="passenger-hud glass-panel">
       <div className="passenger-heading"><button className="icon-button" onClick={onExit} aria-label="Quitter la rame"><ArrowLeft size={18} /></button><LineBadge line={train.line} color={train.color} textColor={train.textColor} /><div><span className="eyebrow">VOUS ÊTES À BORD</span><strong>Direction {pattern.headsign}</strong></div><span className="passenger-count"><UsersRound size={15} />{Math.round(train.occupancy * 100)}%</span></div>
+      {journey && <div className="active-journey"><Route size={14} /><span>{journey.from} → {journey.to}</span><small>{journey.transfers === 0 ? 'Direct' : `${journey.transfers} correspondance${journey.transfers > 1 ? 's' : ''}`}</small></div>}
       <div className="passenger-next"><span>Prochain arrêt</span><strong>{nextStop.name}</strong><small>{train.status === 'dwelling' ? 'Portes ouvertes · descente possible' : `Dans ${Math.max(0, Math.round((nextStop.distance - train.distance) / Math.max(train.speed, 4)))} s environ`}</small></div>
       <div className="journey-progress"><i style={{ width: `${trainProgress(train, pattern) * 100}%`, backgroundColor: train.color }} /></div>
       <div className="passenger-actions"><button className="primary-button" onClick={onAlight} disabled={train.status === 'terminated'}><MapIcon size={16} />Descendre à {nextStop.name}</button><button onClick={onDriver}><TrainFront size={16} />Prendre les commandes</button></div>

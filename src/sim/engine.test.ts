@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import networkJson from '../../public/data/network.json';
 import type { Network } from '../types';
-import { MetroSimulation } from './engine';
+import { MetroSimulation, scheduledTimeAtDistance } from './engine';
 
 const network = networkJson as unknown as Network;
 
@@ -117,5 +117,97 @@ describe('moteur de simulation', () => {
     engine.update(0.5);
     expect(mutable.speed).toBeLessThan(10);
     expect(mutable.emergency).toBe(true);
+  });
+
+  it('interpole le temps de mission entre les départs et arrivées GTFS', () => {
+    const pattern = network.patterns.find((item) => item.id === '1-0-124')!;
+    const first = pattern.stops[0];
+    const second = pattern.stops[1];
+    const third = pattern.stops[2];
+    expect(scheduledTimeAtDistance(pattern, first.distance)).toBe(first.departure);
+    expect(scheduledTimeAtDistance(pattern, second.distance)).toBe(second.arrival);
+    expect(scheduledTimeAtDistance(pattern, (first.distance + second.distance) / 2)).toBe(37.5);
+    const betweenSecondAndThird = second.distance + (third.distance - second.distance) / 2;
+    expect(scheduledTimeAtDistance(pattern, betweenSecondAndThird)).toBe((second.departure + third.arrival) / 2);
+  });
+
+  it('utilise les 25 secondes d’attente GTFS à Esplanade de la Défense', () => {
+    const engine = new MetroSimulation(network);
+    const train = engine.snapshot().trains.find((item) => item.patternId === '1-0-124')!;
+    const mutable = engine.getTrain(train.id)!;
+    const stop = engine.getPattern(train.patternId).stops[1];
+    mutable.status = 'moving';
+    mutable.nextStopIndex = 1;
+    mutable.distance = stop.distance;
+    mutable.speed = 0;
+    mutable.missionTime = stop.arrival;
+    engine.update(0.1);
+    expect(mutable.status).toBe('dwelling');
+    expect(mutable.dwellRemaining).toBe(25);
+    expect(stop.departure - stop.arrival).toBe(25);
+    expect(mutable.delay).toBeCloseTo(0.1);
+  });
+
+  it('note la précision réelle d’un arrêt manuel avant recentrage sur le quai', () => {
+    const engine = new MetroSimulation(network);
+    const train = engine.snapshot().trains[0];
+    const mutable = engine.getTrain(train.id)!;
+    const stop = engine.getPattern(train.patternId).stops[1];
+    engine.setManual(train.id, true);
+    mutable.status = 'moving';
+    mutable.nextStopIndex = 1;
+    mutable.distance = stop.distance + 3;
+    mutable.speed = 0.5;
+    mutable.throttle = 0;
+    mutable.brake = 1;
+    mutable.missionTime = stop.arrival + 5;
+    engine.update(0.1);
+    expect(mutable.lastStopRating).toBe('good');
+    expect(mutable.lastStopError).toBeGreaterThan(3);
+    expect(mutable.lastStopError).toBeLessThan(3.1);
+    expect(mutable.driverScore).toBe(85);
+    expect(mutable.ratedStops).toBe(1);
+    expect(mutable.distance).toBe(stop.distance);
+    expect(mutable.status).toBe('dwelling');
+  });
+
+  it('note aussi un arrêt en retrait lors de l’ouverture des portes', () => {
+    const engine = new MetroSimulation(network);
+    const train = engine.snapshot().trains[0];
+    const mutable = engine.getTrain(train.id)!;
+    const stop = engine.getPattern(train.patternId).stops[1];
+    engine.setManual(train.id, true);
+    mutable.status = 'moving';
+    mutable.nextStopIndex = 1;
+    mutable.distance = stop.distance - 2;
+    mutable.speed = 0;
+    mutable.doorsOpen = false;
+    expect(engine.toggleDoors(train.id)).toBe(true);
+    expect(mutable.doorsOpen).toBe(true);
+    expect(mutable.lastStopRating).toBe('good');
+    expect(mutable.lastStopError).toBe(-2);
+    expect(mutable.driverScore).toBe(85);
+  });
+
+  it('pénalise une station manquée sans effacer le calcul de retard', () => {
+    const engine = new MetroSimulation(network);
+    const train = engine.snapshot().trains[0];
+    const mutable = engine.getTrain(train.id)!;
+    const stop = engine.getPattern(train.patternId).stops[1];
+    engine.setManual(train.id, true);
+    mutable.status = 'moving';
+    mutable.nextStopIndex = 1;
+    mutable.distance = stop.distance + 23;
+    mutable.speed = 5;
+    mutable.throttle = 0;
+    mutable.brake = 0;
+    mutable.missionTime = stop.arrival + 30;
+    engine.update(0.1);
+    expect(mutable.lastStopRating).toBe('missed');
+    expect(mutable.driverScore).toBe(0);
+    expect(mutable.missedStops).toBe(1);
+    expect(mutable.schedulePenalty).toBe(45);
+    expect(mutable.delay).toBeGreaterThanOrEqual(45);
+    expect(mutable.nextStopIndex).toBe(2);
   });
 });

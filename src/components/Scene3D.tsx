@@ -21,6 +21,8 @@ interface Scene3DProps {
   quality: 'high' | 'balanced';
 }
 
+type CameraPreset = 'profile' | 'front' | 'aerial';
+
 interface DynamicData {
   train?: Train;
   pattern?: MetroPattern;
@@ -60,6 +62,7 @@ function disposeScene(scene: Scene): void {
 
 export function Scene3D({ mode, train, pattern, station, quality }: Scene3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const cameraCommandRef = useRef<((preset: CameraPreset) => void) | null>(null);
   const dynamicRef = useRef<DynamicData>({ train, pattern, station });
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -233,6 +236,33 @@ export function Scene3D({ mode, train, pattern, station, quality }: Scene3DProps
       scene.userData.tick = () => updateStation(stationEnvironment, stationName);
     }
 
+    if (mode === 'exterior' || mode === 'station') {
+      cameraCommandRef.current = (preset) => {
+        if (mode === 'exterior') {
+          if (preset === 'front') {
+            camera.position.set(0, 4.2, -42);
+            controls.target.set(0, 1.8, -10);
+          } else if (preset === 'aerial') {
+            camera.position.set(28, 24, -24);
+            controls.target.set(0, 0.8, -4);
+          } else {
+            camera.position.set(26, 13, -34);
+            controls.target.set(0, 1.6, -2);
+          }
+        } else if (preset === 'front') {
+          camera.position.set(0, 2.8, -32);
+          controls.target.set(0, 1.6, 0);
+        } else if (preset === 'aerial') {
+          camera.position.set(4.8, 3.9, 24);
+          controls.target.set(0, 1, 0);
+        } else {
+          camera.position.set(4.8, 3.4, 15);
+          controls.target.set(0, 1.4, 0);
+        }
+        controls.update();
+      };
+    }
+
     let dragging = false;
     let previousX = 0;
     let previousY = 0;
@@ -302,6 +332,7 @@ export function Scene3D({ mode, train, pattern, station, quality }: Scene3DProps
     animate();
 
     return () => {
+      cameraCommandRef.current = null;
       cancelAnimationFrame(animationFrame);
       resizeObserver.disconnect();
       controls.dispose();
@@ -321,6 +352,9 @@ export function Scene3D({ mode, train, pattern, station, quality }: Scene3DProps
       <div ref={containerRef} className="scene-container" />
       {!ready && !error && <div className="scene-loading"><span className="loading-spinner" /><strong>Construction de la scène 3D</strong><small>Matériaux, éclairage et environnement</small></div>}
       {error && <div className="scene-loading"><strong>Vue 3D indisponible</strong><small>{error}</small></div>}
+      {(mode === 'exterior' || mode === 'station') && (
+        <div className="camera-presets glass-panel"><span>CAMÉRA</span><button onClick={() => cameraCommandRef.current?.('profile')}>Profil</button><button onClick={() => cameraCommandRef.current?.('front')}>Face</button><button onClick={() => cameraCommandRef.current?.('aerial')}>Plongée</button></div>
+      )}
       <div className="scene-vignette" />
     </div>
   );

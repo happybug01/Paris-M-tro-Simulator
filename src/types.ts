@@ -56,6 +56,7 @@ export interface Network {
 
 export type ViewMode = 'map' | 'exterior' | 'passenger' | 'driver' | 'station';
 export type TrainStatus = 'moving' | 'dwelling' | 'terminated';
+export type StopRating = 'perfect' | 'good' | 'ok' | 'acceptable' | 'missed';
 
 export interface Train {
   id: string;
@@ -76,6 +77,13 @@ export interface Train {
   brake: number;
   emergency: boolean;
   delay: number;
+  missionTime: number;
+  stopEnteredAt: number;
+  schedulePenalty: number;
+  driverScore: number;
+  ratedStops: number;
+  lastStopError: number;
+  lastStopRating: StopRating | null;
   occupancy: number;
   passedStops: number;
   missedStops: number;
@@ -123,3 +131,24 @@ export interface TrafficAlert {
 }
 
 export type LiveStatus = 'simulated' | 'connecting' | 'live' | 'error';
+
+export interface JourneyLeg {
+  patternId: string;
+  line: string;
+  color: string;
+  textColor: string;
+  headsign: string;
+  from: string;
+  to: string;
+  stations: string[];
+  stopCount: number;
+  seconds: number;
+}
+
+export interface Journey {
+  from: string;
+  to: string;
+  seconds: number;
+  transfers: number;
+  legs: JourneyLeg[];
+}

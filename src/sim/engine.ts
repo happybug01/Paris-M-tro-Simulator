@@ -12,6 +12,38 @@ const MAX_SPEEDS: Record<string, number> = {
   '7bis': 12, '8': 16, '9': 15, '10': 14, '11': 15, '12': 15, '13': 16, '14': 22,
 };
 
+const STOP_POINTS = { perfect: 100, good: 85, ok: 65, acceptable: 40, missed: 0 } as const;
+
+export function scheduledTimeAtDistance(pattern: MetroPattern, distance: number): number {
+  const stops = pattern.stops;
+  if (distance <= 0 || stops.length < 2) return 0;
+  for (let index = 1; index < stops.length; index += 1) {
+    const previous = stops[index - 1];
+    const next = stops[index];
+    if (distance <= next.distance) {
+      const segmentDistance = next.distance - previous.distance;
+      if (segmentDistance <= 0) return next.arrival;
+      const ratio = clamp((distance - previous.distance) / segmentDistance, 0, 1);
+      return previous.departure + (next.arrival - previous.departure) * ratio;
+    }
+  }
+  return stops[stops.length - 1].arrival;
+}
+
+function scheduledTimeForMovingTrain(pattern: MetroPattern, train: Train): number {
+  const previous = pattern.stops[Math.max(0, train.nextStopIndex - 1)];
+  if (previous && Math.abs(train.distance - previous.distance) < 0.5) return previous.departure;
+  return scheduledTimeAtDistance(pattern, train.distance);
+}
+
+function ratingForError(error: number): NonNullable<Train['lastStopRating']> {
+  const absoluteError = Math.abs(error);
+  if (absoluteError <= 1.5) return 'perfect';
+  if (absoluteError <= 4) return 'good';
+  if (absoluteError <= 8) return 'ok';
+  return 'acceptable';
+}
+
 export interface ManualControl {
   throttle?: number;
   brake?: number;
@@ -50,6 +82,8 @@ export class MetroSimulation {
       for (let index = 0; index < count; index += 1) {
         const id = `${pattern.id}-${String(index + 1).padStart(2, '0')}`;
         const distance = pattern.distance * (index + 0.35) / count;
+        const delay = (hash(`${id}-delay`) % 240) - 45;
+        const missionTime = scheduledTimeAtDistance(pattern, distance) + delay;
         const train: Train = {
           id,
           patternId: pattern.id,
@@ -68,7 +102,14 @@ export class MetroSimulation {
           throttle: 0,
           brake: 0,
           emergency: false,
-          delay: (hash(`${id}-delay`) % 240) - 45,
+          delay,
+          missionTime,
+          stopEnteredAt: missionTime,
+          schedulePenalty: 0,
+          driverScore: 100,
+          ratedStops: 0,
+          lastStopError: 0,
+          lastStopRating: null,
           occupancy: 0.18 + (hash(`${id}-load`) % 68) / 100,
           passedStops: 0,
           missedStops: 0,
@@ -121,10 +162,17 @@ export class MetroSimulation {
     train.throttle = 0;
     train.brake = manual ? 0.15 : 0;
     train.emergency = false;
-    if (!manual) {
+    if (manual) {
+      train.lastStopError = 0;
+      train.lastStopRating = null;
+    } else {
       train.doorsOpen = false;
       if (train.status === 'terminated') this.resetTrain(train);
-      else if (train.status === 'dwelling') train.dwellRemaining = Math.min(train.dwellRemaining || 12, 12);
+      else if (train.status === 'dwelling') {
+        const stop = this.getPattern(train.patternId).stops[train.nextStopIndex];
+        const scheduledDwell = Math.max(8, stop.departure - stop.arrival);
+        train.dwellRemaining = Math.min(train.dwellRemaining || scheduledDwell, scheduledDwell);
+      }
     }
   }
 
@@ -144,8 +192,12 @@ export class MetroSimulation {
     const target = pattern.stops[Math.min(train.nextStopIndex, pattern.stops.length - 1)];
     const atPlatform = train.status === 'dwelling' || Math.abs(train.distance - target.distance) < 12;
     if (train.speed > 0.25 || !atPlatform) return false;
-    train.doorsOpen = !train.doorsOpen;
-    if (train.doorsOpen) {
+    const opening = !train.doorsOpen;
+    if (opening && train.manual && train.status === 'moving') {
+      this.registerManualStop(train, target.distance);
+    }
+    train.doorsOpen = opening;
+    if (opening) {
       train.throttle = 0;
       train.status = 'dwelling';
     }
@@ -157,9 +209,11 @@ export class MetroSimulation {
     const delta = Math.min(realDelta, 0.5) * this.timeScale;
     this.elapsed += delta;
     for (const train of this.trains) {
+      train.missionTime += delta;
       if (train.manual) this.updateManual(train, delta);
       else this.updateAutomatic(train, delta);
       this.updatePosition(train);
+      this.updateScheduleDeviation(train);
     }
   }
 
@@ -188,14 +242,19 @@ export class MetroSimulation {
     }
 
     const target = pattern.stops[train.nextStopIndex];
+    const previous = pattern.stops[Math.max(0, train.nextStopIndex - 1)];
     const remaining = Math.max(0, target.distance - train.distance);
-    const maximumSpeed = MAX_SPEEDS[train.line] ?? 16;
+    const segmentDistance = Math.max(1, target.distance - previous.distance);
+    const segmentTime = Math.max(20, target.arrival - previous.departure);
+    const scheduledSpeed = segmentDistance / segmentTime;
+    const lineMaximum = MAX_SPEEDS[train.line] ?? 16;
+    const scheduleFactor = 1 + clamp(train.delay / 180, -0.15, 0.25);
+    const maximumSpeed = clamp(Math.max(6, scheduledSpeed * 1.3) * scheduleFactor, 4, lineMaximum);
     const brakingCurve = Math.sqrt(Math.max(0, 2 * 1.05 * Math.max(0, remaining - 3)));
     const desiredSpeed = remaining > 0 ? Math.max(0.75, Math.min(maximumSpeed, brakingCurve + (remaining > 5 ? 1.5 : 0))) : 0;
     const acceleration = desiredSpeed > train.speed ? 0.72 : -1.25;
-    train.speed = clamp(train.speed + acceleration * delta, 0, maximumSpeed);
+    train.speed = clamp(train.speed + acceleration * delta, 0, lineMaximum);
     train.distance = Math.min(target.distance, train.distance + train.speed * delta);
-    train.delay = clamp(train.delay + ((hash(`${train.id}-${Math.floor(this.elapsed / 30)}`) % 5) - 2) * delta * 0.08, -90, 420);
     if (train.distance >= target.distance - 0.15 && train.speed < 2.2) {
       this.arriveAutomatic(train, target.distance);
     } else if (train.distance >= target.distance) {
@@ -205,11 +264,16 @@ export class MetroSimulation {
   }
 
   private arriveAutomatic(train: Train, distance: number): void {
+    const pattern = this.getPattern(train.patternId);
+    const stop = pattern.stops[train.nextStopIndex];
     train.distance = distance;
     train.speed = 0;
     train.status = 'dwelling';
     train.doorsOpen = true;
-    train.dwellRemaining = 16 + hash(`${train.id}-${train.nextStopIndex}-${train.completedRoutes}`) % 14;
+    train.stopEnteredAt = train.missionTime;
+    train.dwellRemaining = Math.max(8, stop.departure - stop.arrival);
+    train.lastStopError = 0;
+    train.lastStopRating = null;
     train.passedStops += 1;
   }
 
@@ -239,27 +303,53 @@ export class MetroSimulation {
     train.speed = clamp(train.speed + acceleration * delta, 0, MAX_SPEEDS[train.line] ?? 16);
     train.distance += train.speed * delta;
 
-    if (train.distance >= target.distance) {
-      const overshoot = train.distance - target.distance;
-      if (train.speed < 0.75 && overshoot < 12) {
-        train.distance = target.distance;
-        train.speed = 0;
-        train.status = 'dwelling';
-        train.throttle = 0;
-        train.brake = 1;
-        train.passedStops += 1;
-        if (train.nextStopIndex === pattern.stops.length - 1) train.status = 'terminated';
-      } else if (overshoot > 22 || train.distance >= target.distance + 22) {
-        train.missedStops += 1;
-        train.delay += 45;
-        if (train.nextStopIndex < pattern.stops.length - 1) train.nextStopIndex += 1;
-        else {
-          train.distance = target.distance;
-          train.speed = 0;
-          train.status = 'terminated';
-        }
-      }
+    const stopError = train.distance - target.distance;
+    const stoppedAtPlatform = train.speed < 0.75 && Math.abs(stopError) <= 12
+      && (stopError >= 0 || train.speed < 0.15);
+    if (stoppedAtPlatform) {
+      this.registerManualStop(train, target.distance);
+    } else if (stopError > 22) {
+      this.registerMissedStop(train, target.distance);
     }
+  }
+
+  private registerManualStop(train: Train, targetDistance: number): void {
+    const pattern = this.getPattern(train.patternId);
+    const stop = pattern.stops[train.nextStopIndex];
+    const error = train.distance - targetDistance;
+    this.applyStopRating(train, ratingForError(error), error);
+    train.distance = targetDistance;
+    train.speed = 0;
+    train.status = 'dwelling';
+    train.throttle = 0;
+    train.brake = 1;
+    train.stopEnteredAt = train.missionTime;
+    train.dwellRemaining = Math.max(8, stop.departure - stop.arrival);
+    train.passedStops += 1;
+    if (train.nextStopIndex === pattern.stops.length - 1) train.status = 'terminated';
+  }
+
+  private registerMissedStop(train: Train, targetDistance: number): void {
+    const pattern = this.getPattern(train.patternId);
+    const error = train.distance - targetDistance;
+    this.applyStopRating(train, 'missed', error);
+    train.missedStops += 1;
+    train.schedulePenalty += 45;
+    if (train.nextStopIndex < pattern.stops.length - 1) {
+      train.nextStopIndex += 1;
+    } else {
+      train.distance = targetDistance;
+      train.speed = 0;
+      train.status = 'terminated';
+    }
+  }
+
+  private applyStopRating(train: Train, rating: NonNullable<Train['lastStopRating']>, error: number): void {
+    const points = STOP_POINTS[rating];
+    train.driverScore = (train.driverScore * train.ratedStops + points) / (train.ratedStops + 1);
+    train.ratedStops += 1;
+    train.lastStopError = error;
+    train.lastStopRating = rating;
   }
 
   private departManual(train: Train): void {
@@ -282,8 +372,30 @@ export class MetroSimulation {
     train.dwellRemaining = 0;
     train.throttle = 0;
     train.brake = 0;
+    train.delay = 0;
+    train.missionTime = 0;
+    train.stopEnteredAt = 0;
+    train.schedulePenalty = 0;
+    train.driverScore = 100;
+    train.ratedStops = 0;
+    train.lastStopError = 0;
+    train.lastStopRating = null;
     train.passedStops = 0;
     train.missedStops = 0;
+  }
+
+  private updateScheduleDeviation(train: Train): void {
+    const pattern = this.getPattern(train.patternId);
+    let scheduledTime: number;
+    if (train.status === 'dwelling' || train.status === 'terminated') {
+      const stop = pattern.stops[Math.min(train.nextStopIndex, pattern.stops.length - 1)];
+      const scheduledDwell = Math.max(0, stop.departure - stop.arrival);
+      const actualDwell = Math.max(0, train.missionTime - train.stopEnteredAt);
+      scheduledTime = stop.arrival + Math.min(actualDwell, scheduledDwell);
+    } else {
+      scheduledTime = scheduledTimeForMovingTrain(pattern, train);
+    }
+    train.delay = clamp(train.missionTime - scheduledTime + train.schedulePenalty, -300, 900);
   }
 
   private updatePosition(train: Train): void {

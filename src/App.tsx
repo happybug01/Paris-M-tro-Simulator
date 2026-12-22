@@ -1,12 +1,14 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, LoaderCircle, RotateCcw, TrainFront } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, LoaderCircle, RotateCcw, TrainFront, X } from 'lucide-react';
 import { loadNetwork } from './data/network';
-import type { Departure, MetroPattern, Network, Station, Train, ViewMode } from './types';
+import type { Departure, Journey, MetroPattern, Network, Station, Train, ViewMode } from './types';
 import { buildStationIndex, normalizeStationName } from './sim/geometry';
 import { useSimulation } from './sim/useSimulation';
 import { loadToken, saveToken } from './services/navitia';
 import { useLiveData } from './services/useLiveData';
+import { MetroSound } from './services/sound';
 import { LineSidebar } from './components/LineSidebar';
+import { JourneyPlanner } from './components/JourneyPlanner';
 import { MapView } from './components/MapView';
 import { SettingsModal } from './components/SettingsModal';
 import { DriverHud, MapHud, PassengerHud, StationHud, Toast, TopBar, TrafficPanel } from './components/Hud';
@@ -52,6 +54,11 @@ export default function App() {
   const [viewMode, setViewMode] = useState<ViewMode>('map');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [journeyOpen, setJourneyOpen] = useState(false);
+  const [activeJourney, setActiveJourney] = useState<Journey>();
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [photoMode, setPhotoMode] = useState(false);
+  const soundRef = useRef<MetroSound | null>(null);
   const [token, setToken] = useState(loadToken);
   const [assist, setAssist] = useState(true);
   const [quality, setQuality] = useState<'high' | 'balanced'>(() => window.innerWidth < 800 ? 'balanced' : 'high');
@@ -76,6 +83,9 @@ export default function App() {
     ? network?.patterns.find((pattern) => pattern.stops.some((stop) => normalizeStationName(stop.name) === selectedStation.key))
     : undefined;
   const selectedPattern = stationPattern ?? (selectedTrain ? patternMap.get(selectedTrain.patternId) : selectedLineData?.patterns.length ? patternMap.get(selectedLineData.patterns[0]) : network?.patterns[0]);
+  const nextStopName = selectedTrain && selectedPattern
+    ? selectedPattern.stops[Math.min(selectedTrain.nextStopIndex, selectedPattern.stops.length - 1)].name
+    : '';
   const visibleTrains = useMemo(() => selectedLine === 'all' ? snapshot.trains : snapshot.trains.filter((train) => train.line === selectedLine), [snapshot.trains, selectedLine]);
   const averageSpeed = snapshot.trains.length ? snapshot.trains.reduce((sum, train) => sum + train.speed * 3.6, 0) / snapshot.trains.length : 0;
   const onTime = snapshot.trains.length ? snapshot.trains.filter((train) => train.delay < 180).length / snapshot.trains.length * 100 : 100;
@@ -91,6 +101,36 @@ export default function App() {
   }, [snapshot.trains, selectedTrainId, selectedLine]);
 
   useEffect(() => setManualAssist(assist), [assist, setManualAssist]);
+
+  useEffect(() => {
+    soundRef.current?.update(selectedTrain?.speed ?? 0, viewMode);
+  }, [snapshot.trains, selectedTrain?.speed, viewMode, soundEnabled]);
+
+  useEffect(() => {
+    soundRef.current?.resetAnnouncement();
+  }, [selectedTrainId]);
+
+  useEffect(() => {
+    if (soundEnabled && nextStopName) soundRef.current?.announce(nextStopName, viewMode);
+  }, [nextStopName, viewMode, soundEnabled]);
+
+  useEffect(() => {
+    if (soundEnabled && selectedTrain) soundRef.current?.doors(selectedTrain.doorsOpen);
+  }, [selectedTrain?.doorsOpen, soundEnabled]);
+
+  useEffect(() => () => soundRef.current?.dispose(), []);
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.code !== 'KeyP' || event.repeat || viewMode === 'map' || settingsOpen || journeyOpen) return;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      event.preventDefault();
+      setPhotoMode((value) => !value);
+    };
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, [viewMode, settingsOpen, journeyOpen]);
 
   useEffect(() => {
     if (!toast) return;
@@ -122,6 +162,8 @@ export default function App() {
     setSelectedTrainId(trainId);
     setSelectedLine(train.line);
     setSelectedStationKey(undefined);
+    setActiveJourney(undefined);
+    setPhotoMode(false);
     setManual(trainId, mode === 'driver');
     setViewMode(mode);
     if (window.innerWidth < 800) setSidebarOpen(false);
@@ -131,8 +173,29 @@ export default function App() {
     if (selectedTrainId) trainAction(selectedTrainId, mode);
   };
 
+  const startJourney = (journey: Journey) => {
+    const firstLeg = journey.legs[0];
+    const train = snapshot.trains.find((item) => item.patternId === firstLeg.patternId)
+      ?? snapshot.trains.find((item) => item.line === firstLeg.line);
+    if (!train) {
+      setToast('Aucune rame simulée disponible pour cette mission.');
+      return;
+    }
+    setActiveJourney(journey);
+    setSelectedLine(firstLeg.line);
+    setSelectedTrainId(train.id);
+    setSelectedStationKey(undefined);
+    setManual(train.id, false);
+    setPhotoMode(false);
+    setJourneyOpen(false);
+    setViewMode('passenger');
+    setToast(`Itinéraire activé : ${journey.from} → ${journey.to}.`);
+  };
+
   const showMap = () => {
     if (selectedTrainId) setManual(selectedTrainId, false);
+    setActiveJourney(undefined);
+    setPhotoMode(false);
     setViewMode('map');
   };
 
@@ -173,13 +236,26 @@ export default function App() {
     setToast(value ? 'Clé enregistrée pour cet onglet. Connexion au service voyageurs…' : 'Clé supprimée. Retour au mode simulation.');
   };
 
+  const toggleSound = async () => {
+    const next = !soundEnabled;
+    try {
+      if (!soundRef.current) soundRef.current = new MetroSound();
+      await soundRef.current.setEnabled(next);
+      setSoundEnabled(next);
+      setToast(next ? 'Ambiance sonore et annonces activées.' : 'Son coupé.');
+    } catch {
+      setSoundEnabled(false);
+      setToast('L’audio est indisponible dans ce navigateur.');
+    }
+  };
+
   if (loadError) {
     return <main className="loading-screen"><AlertTriangle size={35} /><h1>Réseau indisponible</h1><p>{loadError}</p><button className="primary-button" onClick={() => window.location.reload()}><RotateCcw size={16} />Réessayer</button></main>;
   }
   if (!network) return <LoadingScreen />;
 
   return (
-    <main className={`app-shell app-shell--${viewMode}`}>
+    <main className={`app-shell app-shell--${viewMode}${photoMode ? ' app-shell--photo' : ''}`}>
       <TopBar
         timestamp={snapshot.timestamp}
         running={snapshot.running}
@@ -191,6 +267,11 @@ export default function App() {
         onSettings={() => setSettingsOpen(true)}
         onToggleSidebar={() => setSidebarOpen((value) => !value)}
         onMap={showMap}
+        onOpenJourney={() => setJourneyOpen(true)}
+        soundEnabled={soundEnabled}
+        onToggleSound={() => void toggleSound()}
+        photoMode={photoMode}
+        onTogglePhoto={() => setPhotoMode((value) => !value)}
       />
 
       {viewMode === 'map' ? (
@@ -250,7 +331,7 @@ export default function App() {
         <MapHud snapshot={snapshot} train={selectedTrain} pattern={selectedPattern} onAction={selectedAction} />
       )}
       {viewMode === 'passenger' && selectedTrain && selectedPattern && (
-        <PassengerHud train={selectedTrain} pattern={selectedPattern} onExit={showMap} onAlight={alight} onDriver={() => selectedAction('driver')} />
+        <PassengerHud train={selectedTrain} pattern={selectedPattern} journey={activeJourney} onExit={showMap} onAlight={alight} onDriver={() => selectedAction('driver')} />
       )}
       {viewMode === 'driver' && selectedTrain && selectedPattern && (
         <DriverHud
@@ -268,6 +349,8 @@ export default function App() {
       )}
 
       <SettingsModal open={settingsOpen} token={token} assist={assist} quality={quality} onClose={() => setSettingsOpen(false)} onSaveToken={updateToken} onAssistChange={setAssist} onQualityChange={setQuality} />
+      <JourneyPlanner open={journeyOpen} stations={stations} patterns={network.patterns} onClose={() => setJourneyOpen(false)} onStart={startJourney} />
+      {photoMode && <button className="photo-exit glass-panel" onClick={() => setPhotoMode(false)}><X size={16} />Quitter le mode photo <kbd>P</kbd></button>}
       {toast && <Toast message={toast} />}
       <div className="simulation-disclaimer"><TrainFront size={12} />Simulation non affiliée à la RATP · Positions simulées</div>
     </main>
